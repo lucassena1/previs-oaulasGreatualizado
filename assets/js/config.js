@@ -6,7 +6,8 @@ export const EQUIPE = [
   ['Coord. Gestão', 'Iraci'],
   ['Coord. Ensino', 'Joanne'],
   ['Coord. EJA', 'Luiz'],
-  ['Coord. Alfabetiza', 'fsfsggsdf']
+  ['Coord. Alfabetiza', 'Du Carmo']
+  ['Desenvolvedor', 'Lucas Sena']
 ];
 
 export const NOME_GERENTE = 'Clarisse';
