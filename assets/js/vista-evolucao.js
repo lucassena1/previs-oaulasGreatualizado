@@ -1,7 +1,8 @@
 // Aba Evolução mensal: GREs mês a mês, escolas mês a mês e etapas.
 
-import { esc, fmtPct, fmtNum, mesLongo, mesCurto, dica } from './util.js';
-import { pctSerie } from './dados.js';
+import { esc, fmtPct, fmtNum, fmtPontos, mesLongo, mesCurto, dica } from './util.js';
+import { pctSerie, rankingMensalGres } from './dados.js';
+import { gerarRelatorio } from './relatorios.js';
 import { criarCorrida, htmlCalor, htmlEscalaCalor } from './graficos.js';
 import { desenharGraficoGres, ehGreAlvo } from './vista-painel.js';
 
@@ -34,6 +35,7 @@ export function renderizar(el, ctx) {
   const linhasCorrida = linhas.map(l => ({ gre: l.gre, vals: [...l.vals, media(l)] }));
   const rotulos = [...meses.map((m, i) => mesCurto(m, true) + (i === iParcial ? '*' : '')), 'Média do ano'];
   const ind = INDICADORES.find(i => i.id === estado.indicadorMensal) || INDICADORES[0];
+  const cartoesGres = rankingMensalGres(db);
 
   el.innerHTML = `
     <section class="kpis" aria-label="Indicadores da ${esc(db.gre)}">
@@ -44,9 +46,12 @@ export function renderizar(el, ctx) {
       ${iParcial >= 0 ? `<div class="kpi"><p class="kpi-rot">${esc(mesLongo(parcial))}</p><p class="kpi-val">${fmtPct(alvo?.vals[iParcial])}</p><p class="kpi-sub">mês em andamento (parcial)</p></div>` : ''}
     </section>
 
+    ${htmlRankingAnual(db, cartoesGres, iParcial >= 0 ? parcial : null)}
+    ${htmlRankingMeses(db, cartoesGres)}
+
     <section class="painel" aria-labelledby="t-corrida">
-      <div class="painel-cab"><div><h2 id="t-corrida">Ranking das GREs mês a mês</h2>
-        <p class="sub">Percentual de carga horária registrada sobre a esperada. Arraste o controle ou reproduza para ver as posições mudarem; a última posição mostra a média do ano.</p></div></div>
+      <div class="painel-cab"><div><h2 id="t-corrida">Ranking em movimento</h2>
+        <p class="sub">Reproduza ou arraste o controle para ver as posições das GREs mudarem de um mês para o outro; a última posição mostra a média do ano.</p></div></div>
       <div class="painel-corpo">
         <div class="corrida-controles">
           <button type="button" class="botao botao-primario botao-pequeno" data-acao="reproduzir" id="btnReproduzir" aria-pressed="false">
@@ -89,7 +94,74 @@ export function renderizar(el, ctx) {
   el._totalMeses = meses.length + 1;
 
   desenharGraficoGres(el.querySelector('#graficoGres'), db, { altura: 300 });
+  // Se a GRE destacada estiver fora da área visível do ranking anual, rola até ela,
+  // deixando-a na borda direita para que as GREs à frente continuem à vista.
+  const faixaAnual = el.querySelector('#anualRanking');
+  const cartaoAlvo = faixaAnual?.querySelector('.alvo-gre');
+  if (cartaoAlvo) {
+    const excesso = cartaoAlvo.getBoundingClientRect().right - faixaAnual.getBoundingClientRect().right;
+    if (excesso > 0) faixaAnual.scrollLeft += excesso + 12;
+  }
   el.querySelector('#ordemMensal')?.addEventListener('change', e => { estado.ordemMensal = e.target.value; renderizar(el, ctx); });
+}
+
+const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+
+function botoesGres() {
+  return `<div class="ferramentas">
+    <button type="button" class="botao botao-pequeno" data-acao="gres-pdf" title="Ranking anual e ranking de cada mês em PDF">Baixar PDF</button>
+    <button type="button" class="botao botao-pequeno" data-acao="gres-xlsx" title="Os mesmos rankings em planilha">Excel</button></div>`;
+}
+
+/** Linhas da dica: posição e distância para a GRE do painel. */
+function linhasDica(db, l, alvo, onde) {
+  const linhas = [`${l.pos}º lugar ${onde}`];
+  if (!l.alvo && alvo?.v != null && l.v != null) {
+    const d = alvo.v - l.v;
+    linhas.push(Math.abs(d) < 0.05 ? `Empatada com a ${db.gre}` : `A ${db.gre} está ${fmtPontos(d)} ${d > 0 ? 'acima' : 'abaixo'}`);
+  }
+  return linhas;
+}
+
+/** Ranking anual: um cartão por GRE, lado a lado, na ordem da média do ano. */
+function htmlRankingAnual(db, cartoes, mesParcial) {
+  const anual = cartoes.find(c => c.media);
+  if (!anual) return '';
+  const alvo = anual.linhas.find(l => l.alvo);
+  return `<section class="painel" aria-labelledby="t-anual">
+    <div class="painel-cab"><div><h2 id="t-anual">Ranking anual das GREs</h2>
+      <p class="sub">Média dos meses completos, da maior para a menor${mesParcial ? `; ${esc(mesLongo(mesParcial))} ainda está em andamento e não entra na média` : ''}.</p></div>
+      ${botoesGres()}</div>
+    <div class="painel-corpo"><div class="anual-ranking" id="anualRanking" role="list" aria-label="Ranking anual das GREs" tabindex="0">
+      ${anual.linhas.map(l => `<div class="anual-card${l.alvo ? ' alvo-gre' : ''}" role="listitem" ${dica(l.gre, fmtPct(l.v), linhasDica(db, l, alvo, 'pela média do ano'))}>
+        <span class="pos">${l.pos}º</span><span class="gre">${esc(l.gre)}</span><span class="val">${fmtPct(l.v)}</span>
+        <span class="trilho" aria-hidden="true"><span style="width:${Math.min(100, l.v ?? 0).toFixed(1)}%"></span></span></div>`).join('')}
+    </div></div></section>`;
+}
+
+/** Ranking por mês: um cartão por mês com todas as GREs, do maior para o menor percentual. */
+function htmlRankingMeses(db, cartoes) {
+  const meses = cartoes.filter(c => !c.media);
+  if (!meses.length) return '';
+  // Num mesmo ano letivo, o nome do mês basta no cartão; o ano vai no subtítulo.
+  const anos = [...new Set(meses.map(c => c.mes.slice(3)))];
+  const nomeMes = c => anos.length > 1 ? maiuscula(mesLongo(c.mes)) : maiuscula(mesLongo(c.mes).replace(/ de \d{4}$/, ''));
+  return `<section class="painel" aria-labelledby="t-meses">
+    <div class="painel-cab"><div><h2 id="t-meses">Ranking por mês</h2>
+      <p class="sub">Todos os meses${anos.length === 1 ? ` de ${anos[0]}` : ''} lado a lado. Em cada cartão, as GREs aparecem do maior para o menor percentual, e a ${esc(db.gre)} fica destacada.</p></div>
+      ${botoesGres()}</div>
+    <div class="painel-corpo"><div class="meses-ranking">
+      ${meses.map(c => {
+        const alvo = c.linhas.find(l => l.alvo);
+        const onde = `em ${mesLongo(c.mes)}${c.parcial ? ' (parcial)' : ''}`;
+        return `<div class="mes-card${c.parcial ? ' parcial' : ''}">
+        <h3 class="mes-titulo"${c.parcial ? ' title="Mês em andamento: dados parciais"' : ''}>${esc(nomeMes(c))}${c.parcial ? ' <span class="etiqueta">parcial</span>' : ''}</h3>
+        <ol class="mes-lista" aria-label="Ranking ${esc(onde)}">${c.linhas.map(l => `<li${l.alvo ? ' class="alvo-gre"' : ''} ${dica(l.gre, l.v == null ? 'sem dado' : fmtPct(l.v), linhasDica(db, l, alvo, onde))}>
+          <span class="pos">${l.pos}º</span><span class="gre">${esc(l.gre)}</span><span class="val">${l.v == null ? '–' : fmtPct(l.v)}</span>
+          <span class="trilho" aria-hidden="true"><span style="width:${Math.min(100, l.v ?? 0).toFixed(1)}%"></span></span></li>`).join('')}</ol>
+      </div>`;
+      }).join('')}
+    </div></div></section>`;
 }
 
 function htmlEscolasMes(db, ind, estado) {
@@ -140,6 +212,8 @@ function pararAnimacao() {
 }
 
 export const acoes = {
+  'gres-pdf'(alvo, ctx) { gerarRelatorio(ctx, { tipo: 'gres', formato: 'pdf' }, alvo); },
+  'gres-xlsx'(alvo, ctx) { gerarRelatorio(ctx, { tipo: 'gres', formato: 'xlsx' }, alvo); },
   reproduzir(alvo, ctx) {
     const vista = document.getElementById('vista-evolucao');
     if (temporizador) { pararAnimacao(); return; }

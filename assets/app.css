@@ -398,6 +398,28 @@ select.entrada { padding-right: 30px; }
 .ranking-escala .marcas span { position: absolute; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ranking-escala .marcas span.meta-rot { color: var(--tinta); font-weight: 700; }
 
+/* ranking em cartões (grade horizontal) */
+.cartoes-ranking { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
+.cartao-escola {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 9px 10px; align-items: center; align-content: start;
+  min-height: 118px; padding: 12px 14px 12px 12px; text-align: left; color: inherit;
+  border: 1px solid var(--linha); border-radius: var(--raio-m); background: var(--superficie);
+  transition: border-color .15s, box-shadow .15s;
+}
+.cartao-escola:hover { border-color: var(--eixo); box-shadow: 0 4px 14px rgba(17, 27, 45, .08); }
+.cartao-escola[aria-current="true"] { border-color: var(--azul); box-shadow: inset 3px 0 var(--azul); }
+.ce-pos {
+  width: 34px; height: 34px; border-radius: 10px; background: var(--azul-claro); color: var(--azul-texto);
+  display: grid; place-items: center; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums;
+}
+.ce-nome { display: flex; align-items: center; min-height: calc(3 * 1.22em); font-weight: 700; font-size: 14px; line-height: 1.22; }
+.ce-nome > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ce-pct { font-weight: 700; font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ce-pct .icone-st { margin-right: 4px; font-size: .7em; vertical-align: 2px; }
+.cartao-escola .medidor { grid-column: 1 / -1; height: 9px; border-radius: 5px; }
+.cartao-escola .medidor > span { border-radius: 5px; }
+.ce-extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; color: var(--tinta-3); }
+
 /* corrida das GREs */
 .corrida-controles { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .corrida-controles input[type="range"] { flex: 1 1 260px; accent-color: var(--azul); }
@@ -414,6 +436,50 @@ select.entrada { padding-right: 30px; }
 .corrida-linha.alvo-gre .trilho span { background: var(--azul); }
 .corrida-linha.alvo-gre .gre, .corrida-linha.alvo-gre .val { color: var(--azul-texto); font-weight: 700; }
 .corrida-linha .val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 14px; }
+
+/* ranking anual das GREs: uma linha de cartões, com rolagem lateral */
+.anual-ranking {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(112px, 1fr); gap: 8px;
+  overflow-x: auto; padding: 2px 2px 10px; scroll-snap-type: x proximity;
+}
+/* barra de rolagem sempre visível, para ficar claro que há mais GREs ao lado */
+.anual-ranking::-webkit-scrollbar { height: 8px; }
+.anual-ranking::-webkit-scrollbar-track { background: var(--superficie-3); border-radius: 4px; }
+.anual-ranking::-webkit-scrollbar-thumb { background: var(--eixo); border-radius: 4px; }
+.anual-ranking:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; border-radius: var(--raio-m); }
+.anual-card {
+  display: flex; flex-direction: column; min-width: 0; padding: 9px 11px 11px; scroll-snap-align: start;
+  border: 1px solid var(--linha); border-radius: var(--raio-m); background: var(--superficie-2);
+}
+.anual-card .pos { font-size: 12.5px; color: var(--tinta-3); font-variant-numeric: tabular-nums; }
+.anual-card .gre { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.anual-card .val { font-weight: 700; font-size: 19px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.anual-card .trilho, .mes-lista .trilho { display: block; height: 5px; margin-top: 7px; border-radius: 3px; background: var(--trilho); overflow: hidden; }
+.anual-card .trilho > span, .mes-lista .trilho > span { display: block; height: 100%; border-radius: 3px; background: var(--contexto-forte); }
+.anual-card.alvo-gre { border: 2px solid var(--azul); background: var(--azul-claro); padding: 8px 10px 10px; }
+.anual-card.alvo-gre .gre, .anual-card.alvo-gre .val { color: var(--azul-texto); }
+.anual-card.alvo-gre .trilho > span, .mes-lista li.alvo-gre .trilho > span { background: var(--azul); }
+
+/* ranking por mês: um cartão por mês com todas as GREs */
+.meses-ranking { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 10px; align-items: start; }
+.mes-card { min-width: 0; border: 1px solid var(--linha); border-radius: var(--raio-m); background: var(--superficie); overflow: hidden; }
+.mes-titulo {
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px;
+  font-size: 14.5px; font-weight: 700; text-align: center; background: var(--tinta); color: var(--superficie);
+}
+.mes-card.parcial .mes-titulo { background: var(--superficie-3); color: var(--tinta-2); }
+.mes-card.parcial .etiqueta { background: var(--superficie); }
+.mes-lista { list-style: none; margin: 0; padding: 6px; display: grid; gap: 1px; }
+.mes-lista li {
+  display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; column-gap: 5px; align-items: center;
+  padding: 2px 6px 4px; border: 1px solid transparent; border-radius: var(--raio-p); font-size: 13px; line-height: 1.25;
+}
+.mes-lista .pos { color: var(--tinta-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mes-lista .gre { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mes-lista .val { font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mes-lista .trilho { grid-column: 2 / -1; height: 3px; margin-top: 3px; }
+.mes-lista li.alvo-gre { background: var(--azul-claro); border-color: var(--azul); }
+.mes-lista li.alvo-gre .gre, .mes-lista li.alvo-gre .val { color: var(--azul-texto); font-weight: 700; }
 
 /* tabela de calor */
 .calor-envolve { overflow-x: auto; }
@@ -613,6 +679,10 @@ select.entrada { padding-right: 30px; }
   .campo-seg .segmentado { display: flex; overflow-x: auto; max-width: 100%; }
   .campo-seg .segmentado button { flex: 1 0 auto; }
   .ranking-escala .marca-sec { display: none; }
+  .cartoes-ranking { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
+  .cartao-escola { flex: 0 0 80%; scroll-snap-align: start; }
+  .meses-ranking { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
+  .mes-card { flex: 0 0 64%; scroll-snap-align: start; }
 }
 @media (max-width: 600px) {
   .tabela .col-sec, .tabela .faisca-cel, .tabela th.col-faisca { display: none; }

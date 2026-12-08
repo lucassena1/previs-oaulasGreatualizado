@@ -45,16 +45,18 @@ e abra http://localhost:4173.
 **Visualização mais dinâmica:**
 
 - Visão geral com a régua de metas (cada escola como um ponto em relação à meta), o ranking, a 21ª GRE mês a mês comparada às demais GREs e a lista de onde agir primeiro.
+- O ranking pode ser visto em barras ou em cartões lado a lado (na horizontal, como na versão anterior). A escolha fica salva no navegador, e o botão "Baixar PDF" do próprio ranking gera o relatório com as duas visualizações.
 - Aba Escolas com busca, filtros, ordenação, gráfico mês a mês da escola, turmas ordenáveis com mini gráficos e disciplinas ao clicar.
-- Aba Evolução mensal com a animação do ranking das GREs mês a mês (incluindo a média do ano), tabelas de calor das escolas (carga horária total, Português e Matemática) e das etapas.
+- Aba Evolução mensal com o ranking anual das GREs em cartões lado a lado, o ranking por mês (um cartão por mês com todas as GREs, a 21ª GRE destacada), a animação do ranking mês a mês (incluindo a média do ano), tabelas de calor das escolas (carga horária total, Português e Matemática) e das etapas. Os botões "Baixar PDF" e "Excel" desses rankings geram o relatório Ranking das GREs.
 - Aba Alunos em risco com gráficos por escola e por etapa, filtros e a relação nominal.
 - Dicas ao passar o mouse, tema escuro, uso no celular e endereços que abrem direto uma escola (ex.: `#/escolas?escola=ceti-santa-ines`).
 
 **Relatórios melhores:**
 
-- Sete relatórios: Panorama da GRE, Relatório da escola, Pendências (de uma escola ou de todas), Registros dos docentes, Alunos em risco, Evolução mensal e Base completa (Excel).
+- Nove relatórios: Panorama da GRE, Ranking das escolas (cartões e barras em folha deitada), Ranking das GREs (ranking anual, posição da 21ª GRE em cada mês, comparação com o 1º lugar e a média, e um cartão por mês), Relatório da escola, Pendências (de uma escola ou de todas), Registros dos docentes, Alunos em risco, Evolução mensal e Base completa (Excel).
 - Todos com logotipo, número de emissão, data, metas usadas, campo de observações e encaminhamentos, e campos de assinatura opcionais.
 - Versão em Excel com abas, filtros, primeira linha congelada e cores de situação.
+- Nas tabelas de disciplinas (tela, PDF e Excel), a coluna "Faltam p/ meta" mostra quantas aulas ainda precisam ser confirmadas para a disciplina atingir a meta da turma.
 - Histórico de relatórios: cada emissão fica registrada com número, data, escopo, responsável e observações. Dá para emitir de novo com os dados atuais e exportar o histórico em Excel. O histórico fica salvo no navegador de quem emitiu.
 
 **Correções:**

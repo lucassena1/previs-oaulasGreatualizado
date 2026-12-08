@@ -1,9 +1,10 @@
 // Visão geral da 21ª GRE.
 
-import { esc, fmtNum, fmtPct, fmtPontos, mesLongo, mesCurto, somar } from './util.js';
+import { esc, fmtNum, fmtPct, fmtPontos, mesLongo, mesCurto, somar, armazenamento } from './util.js';
 import { resumoGre, posicoes, mesesCompletos } from './dados.js';
 import { FAIXAS, INFO_FAIXA, INFO_FAIXA_PROF, CATEGORIAS_EVASAO, INFO_EVASAO, rotuloModalidade, MODALIDADES, metaDe, faixa } from './regras.js';
-import { desenharRegua, htmlRanking, desenharLinhas, aoRedimensionar, iconeFaixa, seloFaixa, htmlSegmentos } from './graficos.js';
+import { desenharRegua, htmlRanking, htmlCartoesRanking, desenharLinhas, aoRedimensionar, iconeFaixa, seloFaixa, htmlSegmentos } from './graficos.js';
+import { gerarRelatorio } from './relatorios.js';
 
 export function seletorModalidade(atual) {
   return `<div class="segmentado" role="group" aria-label="Modalidade">${MODALIDADES.map(m =>
@@ -42,6 +43,21 @@ export function renderizar(el, ctx) {
     kpis.push(['Alunos em risco de evasão', fmtNum(g.alunosRisco), '', `em ${escolasEv} ${escolasEv === 1 ? 'escola' : 'escolas'}`]);
   }
 
+  const modoRanking = estado.rankingModo ||= armazenamento.ler('gre21.rankingModo', 'lista');
+  const painelRanking = `<section class="painel" aria-labelledby="t-ranking">
+        <div class="painel-cab"><div><h2 id="t-ranking">Ranking das escolas</h2><p class="sub">Percentual de aulas confirmadas sobre a carga horária prevista. ${modoRanking === 'cartoes' ? 'A marca no trilho indica a meta.' : 'A linha vertical marca a meta.'} Clique em uma escola para abrir os detalhes.</p></div>
+          <div class="ferramentas">
+            <div class="segmentado" role="group" aria-label="Forma de exibir o ranking">
+              <button type="button" data-acao="ranking-modo" data-valor="lista" aria-pressed="${modoRanking === 'lista'}">Barras</button>
+              <button type="button" data-acao="ranking-modo" data-valor="cartoes" aria-pressed="${modoRanking === 'cartoes'}">Cartões</button>
+            </div>
+            <button type="button" class="botao botao-pequeno" data-acao="ranking-pdf" title="Baixar o ranking em PDF, com os cartões e as barras">Baixar PDF</button>
+          </div></div>
+        <div class="painel-corpo">${modoRanking === 'cartoes'
+          ? htmlCartoesRanking(ordenados, { selecionado: estado.escola, complementares })
+          : htmlRanking(ordenados, { meta: g.meta, selecionado: estado.escola })}</div>
+      </section>`;
+
   el.innerHTML = `
     <div class="filtros" role="search">
       <div class="campo campo-seg">Modalidade ${seletorModalidade(mod)}</div>
@@ -65,16 +81,19 @@ export function renderizar(el, ctx) {
       ${kpis.map(([r, v, u, s]) => `<div class="kpi"><p class="kpi-rot">${r}</p><p class="kpi-val">${v}${u ? `<span class="unid">${u}</span>` : ''}</p><p class="kpi-sub">${s}</p></div>`).join('')}
     </section>
 
+    ${modoRanking === 'cartoes' ? `
+    ${painelRanking}
     <div class="grade-2">
-      <section class="painel" aria-labelledby="t-ranking">
-        <div class="painel-cab"><div><h2 id="t-ranking">Ranking das escolas</h2><p class="sub">Percentual de aulas confirmadas sobre a carga horária prevista. A linha vertical marca a meta.</p></div></div>
-        <div class="painel-corpo">${htmlRanking(ordenados, { meta: g.meta, selecionado: estado.escola })}</div>
-      </section>
+      ${htmlPainelMensal(db)}
+      ${htmlOndeAgir(g, metas, mod)}
+    </div>` : `
+    <div class="grade-2">
+      ${painelRanking}
       <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
         ${htmlPainelMensal(db)}
         ${htmlOndeAgir(g, metas, mod)}
       </div>
-    </div>
+    </div>`}
 
     ${complementares ? htmlDocentesAlunos(db) : ''}
     ${db.avisos?.length ? `<details class="aviso-dados"><summary>${db.avisos.length} aviso(s) no processamento das planilhas</summary><ul>${db.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>` : ''}
@@ -202,6 +221,12 @@ function htmlDocentesAlunos(db) {
 }
 
 export const acoes = {
+  'ranking-modo'(alvo, ctx) {
+    ctx.estado.rankingModo = alvo.dataset.valor;
+    armazenamento.gravar('gre21.rankingModo', alvo.dataset.valor);
+    ctx.renderizar();
+  },
+  'ranking-pdf'(alvo, ctx) { gerarRelatorio(ctx, { tipo: 'ranking', formato: 'pdf' }, alvo); },
   'filtrar-situacao'(alvo, ctx) {
     ctx.estado.filtros.situacao = alvo.dataset.valor;
     ctx.irPara('escolas');

@@ -3,14 +3,16 @@
 import { PDF } from './pdf.js';
 import { PastaExcel } from './xlsx.js';
 import { fmtNum, fmtPct, fmtPontos, fmtDataHora, fmtData, mesCurto, mesLongo, titulo, nomeArquivo, baixar, armazenamento, toast, somar, norm, agrupar } from './util.js';
-import { resumoUnidade, resumoGre, pctSerie } from './dados.js';
-import { FAIXAS, INFO_FAIXA, INFO_FAIXA_PROF, CATEGORIAS_EVASAO, INFO_EVASAO, faixa, metaDe, rotuloModalidade, rotuloModCurto } from './regras.js';
+import { resumoUnidade, resumoGre, pctSerie, rankingMensalGres } from './dados.js';
+import { FAIXAS, INFO_FAIXA, INFO_FAIXA_PROF, CATEGORIAS_EVASAO, INFO_EVASAO, faixa, metaDe, rotuloModalidade, rotuloModCurto, faltamParaMeta } from './regras.js';
 import { EQUIPE, NOME_GERENTE } from './config.js';
 
 /* ------------------------------------------------------------------ catálogo */
 
 export const TIPOS = {
   panorama: { titulo: 'Panorama da GRE', descricao: 'Situação geral, régua de metas, ranking das escolas, evolução mensal e onde agir primeiro.', formatos: ['pdf', 'xlsx'], escopo: 'gre' },
+  ranking: { titulo: 'Ranking das escolas', descricao: 'O ranking visual do painel: cartões lado a lado e barras com a meta marcada, em folha deitada.', formatos: ['pdf', 'xlsx'], escopo: 'gre' },
+  gres: { titulo: 'Ranking das GREs', descricao: 'Todas as GREs do estado ordenadas pela média do ano e em cada mês, em cartões lado a lado, com a 21ª GRE em destaque.', formatos: ['pdf', 'xlsx'], escopo: 'gre' },
   escola: { titulo: 'Relatório da escola', descricao: 'Tudo sobre uma unidade: indicadores, mês a mês, turmas, disciplinas, docentes e alunos em risco.', formatos: ['pdf', 'xlsx'], escopo: 'escola' },
   pendencias: { titulo: 'Pendências', descricao: 'Só o que precisa de ação: disciplinas em risco ou atenção, aulas aguardando confirmação, docentes e alunos em risco.', formatos: ['pdf', 'xlsx'], escopo: 'escola-ou-todas' },
   docentes: { titulo: 'Registros dos docentes', descricao: 'Carga horária registrada por professor, com a situação de cada um.', formatos: ['pdf', 'xlsx'], escopo: 'escola-ou-todas' },
@@ -43,7 +45,7 @@ export function descreverEscopo(db, o) {
   const partes = [];
   if (TIPOS[o.tipo]?.escopo !== 'gre') partes.push(o.escola ? (db.porId.get(o.escola)?.exibicao || o.escola) : 'Todas as unidades');
   else partes.push(db.gre);
-  if (o.modalidade && o.modalidade !== 'todos' && ['panorama', 'escola', 'pendencias'].includes(o.tipo)) partes.push(rotuloModalidade(o.modalidade));
+  if (o.modalidade && o.modalidade !== 'todos' && ['panorama', 'ranking', 'escola', 'pendencias'].includes(o.tipo)) partes.push(rotuloModalidade(o.modalidade));
   if (o.tipo === 'evasao' && o.filtroEvasao) {
     const f = o.filtroEvasao;
     if (f.categoria && f.categoria !== 'todas') partes.push(INFO_EVASAO[f.categoria].rotulo);
@@ -252,7 +254,7 @@ function assinaturas(pdf, o, segunda) {
   pdf.garantir(34);
   pdf.y += 18;
   const w = (pdf.largUtil - 24) / 2;
-  const blocos = [[o.responsavel || 'Responsável pela emissão', o.cargo || 'Responsável pela emissão'], segunda];
+  const blocos = [[o.responsavel || '', o.cargo || 'Responsável pela emissão'], segunda];
   blocos.forEach(([nome, cargo], i) => {
     const x = pdf.m.e + i * (w + 24);
     pdf.linha(x, pdf.y, x + w, pdf.y, { cor: COR.tinta, espessura: 0.3 });
@@ -396,6 +398,204 @@ function calor(pdf, { linhas: ls, meses, parcial = -1, rotulo = 'Escola', largRo
   pdf.y += 6;
 }
 
+/* ------------------------------------------------------------------ PDF: ranking */
+
+function itensRanking(resumos, complementares) {
+  return [...resumos].sort((a, b) => b.pct - a.pct).map((r, i) => {
+    const extras = [];
+    if (r.agu > 0) extras.push(`${fmtNum(r.agu)} h aguardando`);
+    if (complementares && r.contaProf.risco) extras.push(`${r.contaProf.risco} docente(s) em risco`);
+    if (complementares && r.evasao.length) extras.push(`${r.evasao.length} aluno(s) em risco`);
+    return { pos: i + 1, nome: r.u.exibicao, pct: r.pct, faixa: r.faixa, meta: r.meta, extras: extras.join('   ') || 'Sem pendências de confirmação' };
+  });
+}
+
+/** Cartões lado a lado, como no painel. */
+function cartoesRanking(pdf, itens, { colunas = 5 } = {}) {
+  const gap = 2.2, h = 20;
+  const w = (pdf.largUtil - gap * (colunas - 1)) / colunas;
+  for (let i = 0; i < itens.length; i += colunas) {
+    pdf.garantir(h + gap);
+    const y0 = pdf.y;
+    itens.slice(i, i + colunas).forEach((it, k) => {
+      const x = pdf.m.e + k * (w + gap);
+      const cor = COR_FAIXA[it.faixa];
+      pdf.retangulo(x, y0, w, h, { borda: COR.linha, raio: 1.6, espessura: 0.25 });
+      // posição
+      pdf.retangulo(x + 2.2, y0 + 2.2, 5.8, 5.8, { fundo: COR.azulClaro, raio: 1.2 });
+      pdf.texto(String(it.pos), x + 5.1, y0 + 6.15, { tamanho: 7.6, negrito: true, alinhar: 'centro', cor: '#1757ac' });
+      // nome (até duas linhas, ao lado da posição)
+      const largNome = w - 10 - 2.2;
+      let linhasNome = pdf.quebrar(it.nome, largNome, 7, true);
+      if (linhasNome.length > 2) linhasNome = [linhasNome[0], pdf._truncar(linhasNome.slice(1).join(' '), largNome, 7, true)];
+      const lh = 2.95;
+      const base = linhasNome.length === 1 ? y0 + 6.1 : y0 + 4.65;
+      linhasNome.forEach((l, j) => pdf.texto(l, x + 10, base + j * lh, { tamanho: 7, negrito: true }));
+      // barra com a meta e percentual à direita
+      const wp = pdf.largura(fmtPct(it.pct), 8.8, true);
+      const fimBarra = x + w - 2.2 - wp - 4.6;
+      medidor(pdf, x + 2.2, y0 + 11.2, fimBarra - (x + 2.2), 2, it.pct, it.meta, cor);
+      pdf.forma(INFO_FAIXA[it.faixa].forma, x + w - 2.2 - wp - 2, y0 + 12.15, 0.95, cor);
+      pdf.texto(fmtPct(it.pct), x + w - 2.2, y0 + 13.35, { tamanho: 8.8, negrito: true, alinhar: 'direita' });
+      // pendências
+      pdf.texto(it.extras, x + 2.2, y0 + 17.6, { tamanho: 6.1, cor: COR.tinta3, max: w - 4.4 });
+    });
+    pdf.y = y0 + h + gap;
+  }
+}
+
+/** Barras horizontais com a linha da meta (mesma leitura da tela). */
+function barrasRanking(pdf, itens, { meta }) {
+  const linhaH = 4.6;
+  const xPos = pdf.m.e, larguraPos = 8;
+  const xNome = xPos + larguraPos + 2.5, larguraNome = 78;
+  const larguraValor = 22;
+  const xBarra = xNome + larguraNome + 3;
+  const larguraBarra = pdf.W - pdf.m.d - larguraValor - 3 - xBarra;
+  const escala = Math.max(100, Math.ceil(Math.max(...itens.map(i => i.pct)) / 10) * 10);
+  const X = v => xBarra + Math.min(escala, Math.max(0, v)) / escala * larguraBarra;
+  let i = 0;
+  while (i < itens.length) {
+    pdf.garantir(18);
+    const yTopo = pdf.y;
+    const cabem = Math.max(1, Math.floor((pdf.H - pdf.m.b - yTopo - 12) / linhaH));
+    const parte = itens.slice(i, i + cabem);
+    const yIni = yTopo + 6;
+    for (const v of [25, 50, 75, 100].filter(v => v <= escala)) pdf.linha(X(v), yIni, X(v), yIni + parte.length * linhaH, { cor: '#e8ecf1', espessura: 0.15 });
+    parte.forEach((it, k) => {
+      const y = yIni + k * linhaH;
+      if (k % 2) pdf.retangulo(xPos, y, pdf.largUtil, linhaH, { fundo: '#f7f9fb' });
+      pdf.texto(String(it.pos), xPos + larguraPos, y + 3.2, { tamanho: 7.2, cor: COR.tinta3, alinhar: 'direita' });
+      pdf.texto(it.nome, xNome, y + 3.2, { tamanho: 7.4, negrito: true, max: larguraNome });
+      const xf = X(it.pct);
+      if (xf - xBarra > 0.4) pdf.retangulo(xBarra, y + 1.0, xf - xBarra, 2.6, { fundo: COR_FAIXA[it.faixa], raio: 0.5 });
+      const wv = pdf.texto(fmtPct(it.pct), pdf.W - pdf.m.d, y + 3.2, { tamanho: 7.6, negrito: true, alinhar: 'direita' });
+      pdf.forma(INFO_FAIXA[it.faixa].forma, pdf.W - pdf.m.d - wv - 2.2, y + 2.3, 0.95, COR_FAIXA[it.faixa]);
+    });
+    const yFim = yIni + parte.length * linhaH;
+    const xm = X(meta);
+    pdf.linha(xm, yIni - 1.5, xm, yFim + 1, { cor: COR.tinta, espessura: 0.4 });
+    pdf.texto(`Meta ${fmtPct(meta, 0)}`, xm, yIni - 2.4, { tamanho: 7.4, negrito: true, alinhar: 'centro' });
+    for (const v of [0, 25, 50, 75, 100].filter(v => v <= escala)) pdf.texto(`${v}%`, X(v), yFim + 4.3, { tamanho: 6.8, cor: COR.tinta3, alinhar: 'centro' });
+    pdf.y = yFim + 8;
+    i += parte.length;
+  }
+}
+
+/* ------------------------------------------------------------------ PDF: ranking das GREs */
+
+const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+const AZUL_TEXTO = '#1757ac';
+const juntarLista = l => l.length <= 1 ? (l[0] || '') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`;
+
+/** Cartões do ranking (um por mês e o da média do ano) e atalhos para a GRE do painel. */
+function resumoGres(db) {
+  const cartoes = rankingMensalGres(db);
+  const meses = cartoes.filter(c => !c.media);
+  const anual = cartoes.find(c => c.media);
+  const completos = meses.filter(c => !c.parcial);
+  const ultimo = completos[completos.length - 1];
+  const parcial = meses.find(c => c.parcial);
+  const daGre = c => c?.linhas.find(l => l.alvo);
+  const periodo = completos.length ? `${mesCurto(completos[0].mes, true)} a ${mesCurto(ultimo.mes, true)}` : '';
+  const mediaGres = c => { const v = c.linhas.map(l => l.v).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  // Comparação da GRE do painel com o 1º lugar e com a média das GREs, em cada cartão.
+  const comparar = c => {
+    const a = daGre(c), primeiro = c.linhas[0], media = mediaGres(c);
+    return { v: a?.v ?? null, pos: a?.v == null ? null : a.pos, primeiro: primeiro?.gre ?? null, vPrimeiro: primeiro?.v ?? null,
+      lidera: a?.pos === 1 && a.v != null, distPrimeiro: a?.v == null || primeiro?.v == null ? null : a.v - primeiro.v,
+      media, distMedia: a?.v == null || media == null ? null : a.v - media };
+  };
+  return { cartoes, meses, anual, completos, ultimo, parcial, daGre, periodo, comparar };
+}
+const comSinal = d => d == null ? '–' : `${d >= 0.05 ? '+' : d <= -0.05 ? '-' : ''}${Math.abs(d).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+
+/** Ranking anual: cartões lado a lado, em até duas linhas (como na tela). */
+function cartoesAnual(pdf, linhas) {
+  const gap = 2.2, h = 16;
+  const nLinhas = Math.ceil(linhas.length / 11);
+  const porLinha = Math.ceil(linhas.length / nLinhas);
+  const w = (pdf.largUtil - gap * (porLinha - 1)) / porLinha;
+  pdf.garantir(nLinhas * (h + gap));
+  const y0 = pdf.y;
+  linhas.forEach((l, i) => {
+    const x = pdf.m.e + (i % porLinha) * (w + gap);
+    const y = y0 + Math.floor(i / porLinha) * (h + gap);
+    pdf.retangulo(x, y, w, h, l.alvo ? { fundo: COR.azulClaro, borda: COR.azul, espessura: 0.55, raio: 1.6 } : { fundo: COR.fundo, borda: COR.linha, espessura: 0.25, raio: 1.6 });
+    const cor = l.alvo ? AZUL_TEXTO : COR.tinta;
+    const wp = pdf.texto(`${l.pos}º`, x + 2.4, y + 4.9, { tamanho: 7, cor: l.alvo ? AZUL_TEXTO : COR.tinta3 });
+    pdf.texto(l.gre, x + 2.4 + wp + 1.5, y + 4.9, { tamanho: 7.6, negrito: true, cor, max: w - 4.8 - wp - 1.5 });
+    pdf.texto(fmtPct(l.v), x + 2.4, y + 10.8, { tamanho: 11, negrito: true, cor });
+    const wb = w - 4.8, wf = Math.max(0, Math.min(100, l.v ?? 0)) / 100 * wb;
+    pdf.retangulo(x + 2.4, y + 12.7, wb, 1.3, { fundo: '#e4e9ef', raio: 0.65 });
+    if (wf > 0.4) pdf.retangulo(x + 2.4, y + 12.7, wf, 1.3, { fundo: l.alvo ? COR.azul : COR.media, raio: 0.65 });
+  });
+  pdf.y = y0 + nLinhas * (h + gap) + 1;
+}
+
+/** Posição da GRE do painel em cada mês, em caixas pequenas. */
+function faixaPosicoes(pdf, itens) {
+  const gap = 2, h = 17;
+  const w = (pdf.largUtil - gap * (itens.length - 1)) / itens.length;
+  pdf.garantir(h + 3);
+  const y = pdf.y;
+  itens.forEach((it, i) => {
+    const x = pdf.m.e + i * (w + gap);
+    pdf.retangulo(x, y, w, h, it.media ? { fundo: COR.azulClaro, borda: COR.azul, espessura: 0.45, raio: 1.6 } : { borda: COR.linha, espessura: 0.25, raio: 1.6, ...(it.parcial ? { fundo: COR.fundo } : {}) });
+    const cor = it.parcial ? COR.tinta3 : it.media ? AZUL_TEXTO : COR.tinta;
+    pdf.texto(it.rotulo, x + w / 2, y + 4.7, { tamanho: 7.2, cor: it.media ? AZUL_TEXTO : COR.tinta3, negrito: !!it.media, alinhar: 'centro', max: w - 2 });
+    pdf.texto(it.pos ? `${it.pos}º` : '–', x + w / 2, y + 11, { tamanho: 13.5, negrito: true, cor, alinhar: 'centro' });
+    pdf.texto(fmtPct(it.v), x + w / 2, y + 14.9, { tamanho: 7.2, cor: COR.tinta2, alinhar: 'centro' });
+  });
+  pdf.y = y + h + 2;
+}
+
+/** Um cartão por mês com todas as GREs, do maior para o menor percentual (6 por página deitada). */
+function cartoesMeses(pdf, cartoes, { porPagina = 6, titulo: t, descricao, semAno = false }) {
+  const gap = 2.5, hTitulo = 6.8, pad = 1.3;
+  const w = (pdf.largUtil - gap * (porPagina - 1)) / porPagina;
+  for (let i = 0; i < cartoes.length; i += porPagina) {
+    if (i > 0) pdf.novaPagina();
+    secao(pdf, i === 0 ? t : `${t} (continuação)`, i === 0 ? descricao : null);
+    const grupo = cartoes.slice(i, i + porPagina);
+    const nLinhas = Math.max(...grupo.map(c => c.linhas.length));
+    const disponivel = pdf.H - pdf.m.b - pdf.y - 3;
+    const lh = Math.min(6.2, (disponivel - hTitulo - pad * 2) / nLinhas);
+    const k = Math.min(1, lh / 6.2), comBarra = lh >= 4.3;
+    const h = hTitulo + pad * 2 + nLinhas * lh;
+    const y0 = pdf.y;
+    grupo.forEach((c, n) => {
+      const x = pdf.m.e + n * (w + gap);
+      const corTitulo = c.media ? COR.azul : c.parcial ? COR.media : COR.tinta;
+      pdf.retangulo(x, y0, w, hTitulo, { fundo: corTitulo, raio: 1.6 });
+      pdf.retangulo(x, y0 + hTitulo / 2, w, hTitulo / 2, { fundo: corTitulo });
+      const tam = 8.4;
+      const nome = c.media ? '' : semAno ? mesLongo(c.mes).replace(/ de \d{4}$/, '') : mesLongo(c.mes);
+      let rot = c.media ? 'Média do ano' : maiuscula(nome) + (c.parcial ? ' (parcial)' : '');
+      if (!c.media && pdf.largura(rot, tam, true) > w - 4) rot = maiuscula(mesCurto(c.mes, true)) + (c.parcial ? ' (parcial)' : '');
+      pdf.texto(rot, x + w / 2, y0 + hTitulo / 2 + tam * PT * 0.36, { tamanho: tam, negrito: true, cor: '#ffffff', alinhar: 'centro', max: w - 3 });
+      const xNome = x + 8.4, xFim = x + w - 2.3;
+      c.linhas.forEach((l, j) => {
+        const yr = y0 + hTitulo + pad + j * lh;
+        if (l.alvo) pdf.retangulo(x + 1.1, yr + 0.2, w - 2.2, lh - 0.4, { fundo: COR.azulClaro, borda: COR.azul, espessura: 0.35, raio: 1 });
+        const yt = comBarra ? yr + lh * 0.56 : yr + lh / 2 + 1;
+        const cor = l.alvo ? AZUL_TEXTO : COR.tinta;
+        pdf.texto(`${l.pos}º`, x + 2.4, yt, { tamanho: 7 * k, cor: l.alvo ? AZUL_TEXTO : COR.tinta3 });
+        const wv = pdf.texto(l.v == null ? '–' : fmtPct(l.v), xFim, yt, { tamanho: 7.6 * k, negrito: true, alinhar: 'direita', cor });
+        pdf.texto(l.gre, xNome, yt, { tamanho: 7.6 * k, negrito: true, cor, max: xFim - xNome - wv - 1 });
+        if (comBarra) {
+          const yb = yr + lh * 0.72, hb = 0.85, wb = xFim - xNome;
+          pdf.retangulo(xNome, yb, wb, hb, { fundo: '#e4e9ef', raio: hb / 2 });
+          const wf = Math.max(0, Math.min(100, l.v ?? 0)) / 100 * wb;
+          if (wf > 0.3) pdf.retangulo(xNome, yb, wf, hb, { fundo: l.alvo ? COR.azul : COR.media, raio: hb / 2 });
+        }
+      });
+      pdf.retangulo(x, y0, w, h, { borda: COR.linha, raio: 1.6, espessura: 0.25 });
+    });
+    pdf.y = y0 + h + 3;
+  }
+}
+
 /* ------------------------------------------------------------------ PDF: blocos de escola */
 
 function cabecalhoUnidade(pdf, u, r, o) {
@@ -426,13 +626,13 @@ function tabelaTurmas(pdf, turmas) {
 
 function tabelaDisciplinas(pdf, disc, meta, { comTurma = false } = {}) {
   const colunas = [...(comTurma ? [{ titulo: 'Turma', largura: 52 }] : []), { titulo: 'Disciplina' }, { titulo: 'CH prevista', largura: 15, alinhar: 'direita' }, { titulo: 'Confirm.', largura: 15, alinhar: 'direita' },
-    { titulo: 'Aguard.', largura: 14, alinhar: 'direita' }, { titulo: 'Percentual', largura: 28 }, { titulo: 'Situação', largura: 27 }];
+    { titulo: 'Aguard.', largura: 14, alinhar: 'direita' }, { titulo: 'Faltam p/ meta', largura: 17, alinhar: 'direita', negrito: true }, { titulo: 'Percentual', largura: 28 }, { titulo: 'Situação', largura: 27 }];
   const k = comTurma ? 1 : 0;
   pdf.tabela({
     colunas,
-    linhas: disc.map(d => [...(comTurma ? [d.turma] : []), titulo(d.nome), fmtNum(d.ch), fmtNum(d.conf, 1), d.agu ? fmtNum(d.agu, 1) : '–', fmtPct(d.pct), INFO_FAIXA[d.faixa].rotulo]),
+    linhas: disc.map(d => [...(comTurma ? [d.turma] : []), titulo(d.nome), fmtNum(d.ch), fmtNum(d.conf, 1), d.agu ? fmtNum(d.agu, 1) : '–', d.faltam ? fmtNum(d.faltam) : '–', fmtPct(d.pct), INFO_FAIXA[d.faixa].rotulo]),
     tamanho: 7.6,
-    celula: (i, j, c) => j === 4 + k ? celulaPct(pdf, c, disc[i].pct, disc[i].meta ?? meta, disc[i].faixa) : j === 5 + k ? celulaSituacao(pdf, c, disc[i].faixa, INFO_FAIXA[disc[i].faixa].rotulo) : false
+    celula: (i, j, c) => j === 5 + k ? celulaPct(pdf, c, disc[i].pct, disc[i].meta ?? meta, disc[i].faixa) : j === 6 + k ? celulaSituacao(pdf, c, disc[i].faixa, INFO_FAIXA[disc[i].faixa].rotulo) : false
   });
 }
 
@@ -468,7 +668,7 @@ function turmasComFaixa(r, metas) {
   return r.turmas.map(t => ({ ...t, meta: metaDe(t.mod, metas) })).map(t => ({ ...t, faixa: faixa(t.pct, t.meta) }));
 }
 function disciplinasDe(t) {
-  return t.disc.map(([nome, ch, conf, agu]) => ({ nome, ch, conf, agu, pct: ch ? conf / ch * 100 : 0, turma: t.nome, meta: t.meta }))
+  return t.disc.map(([nome, ch, conf, agu]) => ({ nome, ch, conf, agu, pct: ch ? conf / ch * 100 : 0, turma: t.nome, meta: t.meta, faltam: faltamParaMeta(ch, conf, t.meta) }))
     .map(d => ({ ...d, faixa: faixa(d.pct, t.meta) }));
 }
 const ordemEvasao = (a, b) => CATEGORIAS_EVASAO.indexOf(a.categoria) - CATEGORIAS_EVASAO.indexOf(b.categoria) || a.exibicao.localeCompare(b.exibicao, 'pt-BR');
@@ -476,6 +676,74 @@ const ordemEvasao = (a, b) => CATEGORIAS_EVASAO.indexOf(a.categoria) - CATEGORIA
 /* ------------------------------------------------------------------ PDFs */
 
 const PDFS = {
+  async ranking(db, o, codigo) {
+    const g = resumoGre(db, o.modalidade, o.metas);
+    if (!g.resumos.length) throw new Error('não há turmas nesta modalidade');
+    const complementares = !(o.modalidade === 'eja' || o.modalidade === 'alfabetiza');
+    const pdf = await novoPdf(db, { titulo: `Ranking das escolas da ${db.gre}`, subtitulo: `${rotuloModalidade(o.modalidade)}. Metas: regular ${fmtPct(o.metas.regular, 0)}, EJA e Alfabetiza ${fmtPct(o.metas.eja, 0)}`, codigo, paisagem: true });
+    const itens = itensRanking(g.resumos, complementares);
+    const d = g.pct - g.meta;
+    secao(pdf, 'Ranking das escolas', `A ${db.gre} confirmou ${fmtPct(g.pct)} das aulas previstas. ${d < 0 ? `Faltam ${fmtPontos(d)} para a meta de ${fmtPct(g.meta, 0)}.` : `Está ${fmtPontos(d)} acima da meta de ${fmtPct(g.meta, 0)}.`} A marca escura em cada barra indica a meta.`);
+    legendaFaixas(pdf, g.contagem);
+    cartoesRanking(pdf, itens);
+    pdf.novaPagina();
+    secao(pdf, 'Ranking em barras', 'As mesmas posições, em barras. A linha vertical marca a meta; a cor e o símbolo indicam a situação de cada escola.');
+    legendaFaixas(pdf, g.contagem);
+    barrasRanking(pdf, itens, { meta: g.meta });
+    observacoes(pdf, o.observacoes);
+    assinaturas(pdf, o, [`Gerência da ${db.gre}`, NOME_GERENTE]);
+    return { bytes: await fecharPdf(pdf, db, o, `Ranking das escolas — ${db.gre}`), partesNome: ['Ranking das escolas', db.gre] };
+  },
+
+  async gres(db, o, codigo) {
+    if (!db.gres?.linhas?.length) throw new Error('a planilha geral da SEDUC não foi enviada');
+    const { meses, anual, completos, ultimo, parcial, daGre, periodo, comparar } = resumoGres(db);
+    const n = db.gres.linhas.length;
+    const pdf = await novoPdf(db, { titulo: `Ranking das GREs — ${db.gre} em destaque`, subtitulo: 'Percentual de carga horária registrada sobre a esperada, segundo a planilha geral da SEDUC', codigo, paisagem: true });
+    const alvoAnual = daGre(anual), noUltimo = daGre(ultimo);
+    const posicoes = completos.map(c => ({ mes: c.mes, l: daGre(c) })).filter(x => x.l && x.l.v != null);
+    if (alvoAnual && noUltimo && posicoes.length) {
+      const melhor = Math.min(...posicoes.map(x => x.l.pos));
+      caixas(pdf, [
+        [`${db.gre} em ${mesLongo(ultimo.mes)}`, fmtPct(noUltimo.v), 'último mês completo'],
+        [`Posição em ${mesCurto(ultimo.mes, true)}`, `${noUltimo.pos}º`, `de ${n} GREs`],
+        ['Média do ano', fmtPct(alvoAnual.v), `meses completos (${periodo})`],
+        ['Posição anual', `${alvoAnual.pos}º`, `de ${n} GREs, pela média do ano`],
+        ['Melhor posição no ano', `${melhor}º`, juntarLista(posicoes.filter(x => x.l.pos === melhor).map(x => mesCurto(x.mes, true)))]
+      ]);
+    }
+    secao(pdf, 'Ranking anual das GREs', `Média dos meses completos (${periodo}), da maior para a menor.${parcial ? ` ${maiuscula(mesLongo(parcial.mes))} ainda está em andamento e não entra na média.` : ''}`);
+    cartoesAnual(pdf, anual.linhas);
+    if (alvoAnual && posicoes.length) {
+      const top3 = posicoes.filter(x => x.l.pos <= 3).length;
+      secao(pdf, `Posição da ${db.gre} em cada mês`, `Entre as ${n} GREs do estado.${top3 ? ` A ${db.gre} ficou entre as três primeiras em ${top3} de ${posicoes.length} meses completos.` : ''}`);
+      faixaPosicoes(pdf, [...meses.map(c => ({ rotulo: maiuscula(mesCurto(c.mes, true)) + (c.parcial ? '*' : ''), pos: daGre(c)?.v == null ? null : daGre(c).pos, v: daGre(c)?.v, parcial: c.parcial })),
+        { rotulo: 'Média do ano', pos: alvoAnual.pos, v: alvoAnual.v, media: true }]);
+      const colunas = [...meses, anual], cmp = colunas.map(comparar);
+      secao(pdf, `${db.gre}, 1º lugar e média das GREs`);
+      pdf.tabela({
+        colunas: [{ titulo: '', largura: 46 }, ...colunas.map(c => ({ titulo: c.media ? 'Média do ano' : maiuscula(mesCurto(c.mes, true)) + (c.parcial ? '*' : ''), alinhar: 'direita' }))],
+        linhas: [
+          [db.gre, ...cmp.map(x => fmtPct(x.v))],
+          ['1º lugar', ...cmp.map(x => x.primeiro ?? '–')],
+          ['Percentual do 1º lugar', ...cmp.map(x => fmtPct(x.vPrimeiro))],
+          ['Distância para o 1º (pontos)', ...cmp.map(x => x.lidera ? 'lidera' : comSinal(x.distPrimeiro))],
+          [`Média das ${n} GREs`, ...cmp.map(x => fmtPct(x.media))],
+          ['Diferença para a média (pontos)', ...cmp.map(x => comSinal(x.distMedia))]
+        ],
+        tamanho: 7.4, tamanhoCab: 7.2, pad: 1.2,
+        fundoLinha: i => i === 0 ? COR.azulClaro : (i % 2 ? '#f4f6f9' : null)
+      });
+      if (parcial) { pdf.texto(`* ${maiuscula(mesLongo(parcial.mes))}: mês em andamento, com dados parciais.`, pdf.m.e, pdf.y + 2.4, { tamanho: 7.2, cor: COR.tinta3 }); pdf.y += 5; }
+    }
+    pdf.novaPagina();
+    const anos = [...new Set(meses.map(c => c.mes.slice(3)))];
+    cartoesMeses(pdf, [...meses, anual], { semAno: anos.length === 1, titulo: `Ranking por mês${anos.length === 1 ? ` em ${anos[0]}` : ''}`, descricao: `Em cada cartão, as GREs aparecem do maior para o menor percentual, e a ${db.gre} fica destacada. O último cartão ordena pela média do ano.` });
+    observacoes(pdf, o.observacoes);
+    assinaturas(pdf, o, [`Gerência da ${db.gre}`, NOME_GERENTE]);
+    return { bytes: await fecharPdf(pdf, db, o, `Ranking das GREs — ${db.gre}`), partesNome: ['Ranking das GREs', db.gre] };
+  },
+
   async escola(db, o, codigo) {
     const u = db.porId.get(o.escola);
     if (!u) throw new Error('escola não encontrada');
@@ -497,7 +765,7 @@ const PDFS = {
     }
     secao(pdf, 'Turmas', 'Ordenadas da menor para a maior porcentagem de aulas confirmadas. A marca no trilho indica a meta da turma.');
     tabelaTurmas(pdf, turmas);
-    secao(pdf, 'Disciplinas por turma');
+    secao(pdf, 'Disciplinas por turma', '"Faltam p/ meta" é o número de aulas que ainda precisam ser confirmadas para a disciplina atingir a meta da turma. As aulas aguardando confirmação passam a contar quando forem confirmadas.');
     for (const t of turmas) {
       subtitulo(pdf, t.nome, yy => selo(pdf, t.faixa, pdf.W - pdf.m.d - pdf.largura(`${INFO_FAIXA[t.faixa].rotulo}: ${fmtPct(t.pct)}`, 7.8, true) - 9, yy + 0.8, { texto: `${INFO_FAIXA[t.faixa].rotulo}: ${fmtPct(t.pct)}`, tamanho: 7.8 }));
       tabelaDisciplinas(pdf, disciplinasDe(t).sort((a, b) => a.pct - b.pct), t.meta);
@@ -549,7 +817,7 @@ const PDFS = {
       let algo = false;
       if (disc.length) {
         algo = true;
-        secao(pdf, `Disciplinas em risco e em atenção (${disc.length})`, 'Componentes abaixo da meta da turma, agrupados por turma, da menor para a maior porcentagem.');
+        secao(pdf, `Disciplinas em risco e em atenção (${disc.length})`, 'Componentes abaixo da meta da turma, agrupados por turma, da menor para a maior porcentagem. "Faltam p/ meta" é o número de aulas que ainda precisam ser confirmadas para a disciplina atingir a meta da turma.');
         const porTurma = agrupar(disc, d => d.turma);
         const ordemTurmas = turmas.filter(t => porTurma.has(t.nome)).sort((a, b) => a.pct - b.pct);
         for (const t of ordemTurmas) {
@@ -782,7 +1050,7 @@ function linhaResumo(db, r, o) {
 const COLS_TURMAS = [{ titulo: 'Unidade', largura: 40 }, { titulo: 'Turma', largura: 48 }, { titulo: 'Etapa', largura: 20 }, { titulo: 'Modalidade', largura: 12 }, { titulo: 'CH prevista', tipo: 'inteiro', largura: 12 },
   { titulo: 'Confirmadas', tipo: 'decimal', largura: 12 }, { titulo: 'Aguardando (h)', tipo: 'decimal', largura: 13 }, { titulo: 'Percentual', tipo: 'pct', largura: 12, situacao: true }, { titulo: 'Meta', tipo: 'pct', largura: 8 }, { titulo: 'Situação', largura: 15, situacao: true }];
 const COLS_DISC = [{ titulo: 'Unidade', largura: 40 }, { titulo: 'Turma', largura: 44 }, { titulo: 'Modalidade', largura: 12 }, { titulo: 'Disciplina', largura: 36 }, { titulo: 'CH prevista', tipo: 'inteiro', largura: 12 },
-  { titulo: 'Confirmadas', tipo: 'decimal', largura: 12 }, { titulo: 'Aguardando (h)', tipo: 'decimal', largura: 13 }, { titulo: 'Percentual', tipo: 'pct', largura: 12, situacao: true }, { titulo: 'Situação', largura: 15, situacao: true }];
+  { titulo: 'Confirmadas', tipo: 'decimal', largura: 12 }, { titulo: 'Aguardando (h)', tipo: 'decimal', largura: 13 }, { titulo: 'Faltam p/ meta (aulas)', tipo: 'inteiro', largura: 13 }, { titulo: 'Percentual', tipo: 'pct', largura: 12, situacao: true }, { titulo: 'Situação', largura: 15, situacao: true }];
 const COLS_PROF = [{ titulo: 'Unidade', largura: 42 }, { titulo: 'Docente', largura: 40 }, { titulo: 'CH registrada', tipo: 'decimal', largura: 13 }, { titulo: 'CH esperada', tipo: 'decimal', largura: 13 },
   { titulo: 'Percentual', tipo: 'pct', largura: 12, situacao: true }, { titulo: 'Situação', largura: 24, situacao: true }];
 const COLS_ALUNOS = [{ titulo: 'Unidade', largura: 42 }, { titulo: 'Aluno', largura: 40 }, { titulo: 'Etapa', largura: 22 }, { titulo: 'RA', largura: 15 }, { titulo: 'Classificação', largura: 24, situacao: true }, { titulo: 'Situação', largura: 14 }];
@@ -792,7 +1060,7 @@ function abasEscolaDetalhe(p, db, resumos, o) {
   const turmas = resumos.flatMap(r => turmasComFaixa(r, o.metas).map(t => ({ t, r })));
   p.adicionarAba('Turmas', { colunas: COLS_TURMAS, linhas: turmas.map(({ t, r }) => [r.u.exibicao, t.nome, t.etapa || '', rotuloModCurto(t.mod), t.total, t.conf, t.agu, t.pct, t.meta, INFO_FAIXA[t.faixa].rotulo]), situacao: i => turmas[i].t.faixa });
   const disc = turmas.flatMap(({ t, r }) => disciplinasDe(t).map(d => ({ d, r, t })));
-  p.adicionarAba('Disciplinas', { colunas: COLS_DISC, linhas: disc.map(({ d, r, t }) => [r.u.exibicao, t.nome, rotuloModCurto(t.mod), titulo(d.nome), d.ch, d.conf, d.agu, d.pct, INFO_FAIXA[d.faixa].rotulo]), situacao: i => disc[i].d.faixa });
+  p.adicionarAba('Disciplinas', { colunas: COLS_DISC, linhas: disc.map(({ d, r, t }) => [r.u.exibicao, t.nome, rotuloModCurto(t.mod), titulo(d.nome), d.ch, d.conf, d.agu, d.faltam, d.pct, INFO_FAIXA[d.faixa].rotulo]), situacao: i => disc[i].d.faixa });
 }
 
 function abaDocentes(p, db, lista) {
@@ -823,6 +1091,55 @@ function abaGres(p, db) {
 }
 
 const XLSX = {
+  async ranking(db, o) {
+    const g = resumoGre(db, o.modalidade, o.metas);
+    const p = new PastaExcel({ titulo: `Ranking das escolas — ${db.gre}`, autor: o.responsavel });
+    const ord = [...g.resumos].sort((a, b) => b.pct - a.pct);
+    p.adicionarAba('Ranking', { ...cabecalhoXlsx(db, o, 'Ranking das escolas', db.gre), colunas: [{ titulo: 'Posição', tipo: 'inteiro', largura: 9 }, ...COLS_RESUMO], linhas: ord.map((r, i) => [i + 1, ...linhaResumo(db, r, o)]), situacao: i => ord[i].faixa });
+    return { bytes: await p.gerar(), partesNome: ['Ranking das escolas', db.gre] };
+  },
+  async gres(db, o) {
+    if (!db.gres?.linhas?.length) throw new Error('a planilha geral da SEDUC não foi enviada');
+    const { meses, anual, parcial, periodo, comparar } = resumoGres(db);
+    const p = new PastaExcel({ titulo: `Ranking das GREs — ${db.gre}`, autor: o.responsavel });
+    const rotMes = c => c.media ? 'Média do ano' : mesCurto(c.mes, true) + (c.parcial ? ' (parcial)' : '');
+    const subtitulo = [`Percentual de carga horária registrada sobre a esperada (planilha geral da SEDUC). Emitido em ${fmtDataHora(new Date())}. Dados processados em ${fmtDataHora(db.geradoEm)}.`,
+      `A média do ano considera os meses completos (${periodo})${parcial ? `; ${mesLongo(parcial.mes)} está em andamento` : ''}. A ${db.gre} aparece destacada.`];
+    const marca = (v, alvo) => alvo ? { v, destaque: true } : v;
+    const valores = new Map(db.gres.linhas.map(l => [l.gre, l.vals]));
+    const posicao = meses.map(c => new Map(c.linhas.filter(l => l.v != null).map(l => [l.gre, l.pos])));
+    p.adicionarAba('Ranking anual', {
+      titulo: `Ranking anual das GREs — ${db.gre}`, subtitulo,
+      colunas: [{ titulo: 'Posição', tipo: 'inteiro', largura: 9 }, { titulo: 'GRE', largura: 11 }, { titulo: 'Média do ano', tipo: 'pct', largura: 12 },
+        { titulo: 'Melhor posição', tipo: 'inteiro', largura: 10 }, { titulo: 'Pior posição', tipo: 'inteiro', largura: 10 },
+        ...meses.map(c => ({ titulo: rotMes(c), tipo: 'pct', largura: c.parcial ? 14 : 10 }))],
+      linhas: anual.linhas.map(l => {
+        const ps = meses.map((c, i) => c.parcial ? null : posicao[i].get(l.gre)).filter(x => x != null);
+        return [l.pos, l.gre, l.v, ps.length ? Math.min(...ps) : null, ps.length ? Math.max(...ps) : null, ...valores.get(l.gre)].map(v => marca(v, l.alvo));
+      })
+    });
+    const todos = [...meses, anual];
+    const nPos = Math.max(...todos.map(c => c.linhas.length));
+    p.adicionarAba('Ranking por mês', {
+      titulo: `Ranking das GREs em cada mês — ${db.gre}`, subtitulo,
+      colunas: [{ titulo: 'Posição', tipo: 'inteiro', largura: 9 }, ...todos.flatMap(c => [{ titulo: `${rotMes(c)}: GRE`, largura: c.parcial ? 13 : 11 }, { titulo: `${rotMes(c)}: %`, tipo: 'pct', largura: c.parcial ? 13 : 10 }])],
+      linhas: Array.from({ length: nPos }, (_, i) => [i + 1, ...todos.flatMap(c => { const l = c.linhas[i]; return l ? [marca(l.gre, l.alvo), marca(l.v, l.alvo)] : [null, null]; })])
+    });
+    p.adicionarAba('Posições mês a mês', {
+      titulo: `Posição de cada GRE mês a mês — ${db.gre}`, subtitulo,
+      colunas: [{ titulo: 'Posição anual', tipo: 'inteiro', largura: 10 }, { titulo: 'GRE', largura: 11 }, ...meses.map(c => ({ titulo: rotMes(c), tipo: 'inteiro', largura: c.parcial ? 14 : 9 }))],
+      linhas: anual.linhas.map(l => [l.pos, l.gre, ...meses.map((c, i) => posicao[i].get(l.gre) ?? null)].map(v => marca(v, l.alvo)))
+    });
+    const colunas = [...meses, anual];
+    p.adicionarAba(`${db.gre} mês a mês`.slice(0, 31), {
+      titulo: `${db.gre} comparada ao 1º lugar e à média das GREs`, subtitulo,
+      colunas: [{ titulo: 'Mês', largura: 16 }, { titulo: `Percentual da ${db.gre}`, tipo: 'pct', largura: 13 }, { titulo: `Posição da ${db.gre}`, tipo: 'inteiro', largura: 11 },
+        { titulo: '1º lugar', largura: 11 }, { titulo: 'Percentual do 1º lugar', tipo: 'pct', largura: 13 }, { titulo: 'Distância para o 1º (pontos)', tipo: 'decimal', largura: 14 },
+        { titulo: `Média das ${db.gres.linhas.length} GREs`, tipo: 'pct', largura: 12 }, { titulo: 'Diferença para a média (pontos)', tipo: 'decimal', largura: 15 }],
+      linhas: colunas.map(c => { const x = comparar(c), r2 = v => v == null ? null : Math.round(v * 100) / 100; return [rotMes(c), x.v, x.pos, x.primeiro, x.vPrimeiro, r2(x.distPrimeiro), x.media, r2(x.distMedia)]; })
+    });
+    return { bytes: await p.gerar(), partesNome: ['Ranking das GREs', db.gre] };
+  },
   async panorama(db, o) {
     const g = resumoGre(db, o.modalidade, o.metas);
     const p = new PastaExcel({ titulo: `Panorama — ${db.gre}`, autor: o.responsavel });
@@ -851,7 +1168,7 @@ const XLSX = {
     const p = new PastaExcel({ titulo: 'Pendências', autor: o.responsavel });
     const disc = resumos.flatMap(r => turmasComFaixa(r, o.metas).flatMap(t => disciplinasDe(t).filter(d => d.faixa === 'risco' || d.faixa === 'atencao').map(d => ({ d, t, r }))));
     p.adicionarAba('Disciplinas pendentes', { ...cabecalhoXlsx(db, o, 'Pendências', o.escola ? unidades[0].exibicao : 'Todas as unidades'), colunas: COLS_DISC,
-      linhas: disc.map(({ d, t, r }) => [r.u.exibicao, t.nome, rotuloModCurto(t.mod), titulo(d.nome), d.ch, d.conf, d.agu, d.pct, INFO_FAIXA[d.faixa].rotulo]), situacao: i => disc[i].d.faixa });
+      linhas: disc.map(({ d, t, r }) => [r.u.exibicao, t.nome, rotuloModCurto(t.mod), titulo(d.nome), d.ch, d.conf, d.agu, d.faltam, d.pct, INFO_FAIXA[d.faixa].rotulo]), situacao: i => disc[i].d.faixa });
     const agu = resumos.flatMap(r => r.turmas.filter(t => t.agu > 0).map(t => ({ t, r })));
     p.adicionarAba('Aguardando confirmação', { colunas: [{ titulo: 'Unidade', largura: 42 }, { titulo: 'Turma', largura: 50 }, { titulo: 'Etapa', largura: 20 }, { titulo: 'Aguardando (h)', tipo: 'decimal', largura: 14 }], linhas: agu.map(({ t, r }) => [r.u.exibicao, t.nome, t.etapa || '', t.agu]) });
     if (!(o.modalidade === 'eja' || o.modalidade === 'alfabetiza')) {

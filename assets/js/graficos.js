@@ -200,6 +200,31 @@ export function htmlRanking(resumos, { meta, selecionado, escalaMax } = {}) {
     ${metaUnica ? `<div class="ranking-escala" aria-hidden="true"><span></span><span></span><span class="marcas">${metaUnica}</span><span></span></div>` : ''}`;
 }
 
+/* ------------------------------------------------------------------ ranking em cartões */
+
+/**
+ * Ranking em cartões dispostos na horizontal (uma grade que ocupa a largura toda).
+ * Cada cartão: posição, nome, percentual com o símbolo da situação, barra com a meta e pendências.
+ */
+export function htmlCartoesRanking(resumos, { selecionado, complementares = true } = {}) {
+  if (!resumos.length) return '<p class="vazio"><strong>Nenhuma escola</strong>Ajuste os filtros para ver o ranking.</p>';
+  return `<div class="cartoes-ranking" role="list">${resumos.map((r, i) => {
+    const info = INFO_FAIXA[r.faixa];
+    const extras = [];
+    if (r.agu > 0) extras.push(`${fmtNum(r.agu)} h aguardando`);
+    if (complementares && r.contaProf.risco) extras.push(`${r.contaProf.risco} docente${r.contaProf.risco > 1 ? 's' : ''} em risco`);
+    if (complementares && r.evasao.length) extras.push(`${r.evasao.length} aluno${r.evasao.length > 1 ? 's' : ''} em risco`);
+    return `<button type="button" role="listitem" class="cartao-escola ${info.classe}" data-acao="abrir-escola" data-id="${esc(r.u.id)}" ${r.u.id === selecionado ? 'aria-current="true"' : ''}
+      ${dica(r.u.exibicao, fmtPct(r.pct), [`${info.rotulo} (meta ${fmtPct(r.meta, 0)})`, `${fmtNum(r.conf)} de ${fmtNum(r.total)} aulas confirmadas`])}>
+      <span class="ce-pos">${i + 1}</span>
+      <span class="ce-nome"><span>${esc(r.u.exibicao)}</span></span>
+      <span class="ce-pct">${iconeFaixa(r.faixa)}${fmtPct(r.pct)}</span>
+      <span class="medidor" aria-hidden="true"><span style="width:${Math.min(100, r.pct).toFixed(1)}%"></span><i style="left:${Math.min(100, r.meta)}%"></i></span>
+      <span class="ce-extra">${extras.length ? extras.map(x => `<span>${x}</span>`).join('') : '<span>Sem pendências de confirmação</span>'}</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
 /* ------------------------------------------------------------------ linhas mês a mês */
 
 /**

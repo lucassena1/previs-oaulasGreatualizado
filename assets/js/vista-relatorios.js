@@ -17,7 +17,7 @@ export function renderizar(el, ctx) {
   ctx.aoGerarRelatorio = () => renderizarHistorico();
   const def = TIPOS[r.tipo];
   const escolas = [...db.unidades].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  const usaModalidade = ['panorama', 'escola', 'pendencias'].includes(r.tipo);
+  const usaModalidade = ['panorama', 'ranking', 'escola', 'pendencias'].includes(r.tipo);
   const usaGraficos = ['panorama', 'escola'].includes(r.tipo);
   const temPdf = def.formatos.includes('pdf'), temXlsx = def.formatos.includes('xlsx');
 
@@ -106,7 +106,7 @@ function resumo() {
   const { db, metas } = ctxAtual;
   const p = parametros();
   const partes = [`<b>Escopo:</b> ${esc(descreverEscopo(db, p))}.`];
-  if (['panorama', 'escola', 'pendencias'].includes(p.tipo)) partes.push(`<b>Metas:</b> regular ${metas.regular}%, EJA e Alfabetiza ${metas.eja}% (altere em "Metas", no alto da página).`);
+  if (['panorama', 'ranking', 'escola', 'pendencias'].includes(p.tipo)) partes.push(`<b>Metas:</b> regular ${metas.regular}%, EJA e Alfabetiza ${metas.eja}% (altere em "Metas", no alto da página).`);
   partes.push(`<b>Dados:</b> processados em ${fmtDataHora(db.geradoEm)}.`);
   el.innerHTML = partes.join(' ');
 }

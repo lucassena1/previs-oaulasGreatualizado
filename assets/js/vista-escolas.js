@@ -2,7 +2,7 @@
 
 import { esc, fmtNum, fmtPct, fmtPontos, mesLongo, debounce, titulo, dica } from './util.js';
 import { filtrarEscolas, resumoUnidade, pctSerie, ORDENS, posicoes } from './dados.js';
-import { FAIXAS, INFO_FAIXA, INFO_FAIXA_PROF, INFO_EVASAO, CATEGORIAS_EVASAO, faixa, metaDe, rotuloModCurto, rotuloModalidade } from './regras.js';
+import { FAIXAS, INFO_FAIXA, INFO_FAIXA_PROF, INFO_EVASAO, CATEGORIAS_EVASAO, faixa, metaDe, rotuloModCurto, rotuloModalidade, faltamParaMeta } from './regras.js';
 import { iconeFaixa, seloFaixa, svgFaisca, desenharLinhas, aoRedimensionar, htmlSegmentos } from './graficos.js';
 import { seletorModalidade } from './vista-painel.js';
 import { gerarRelatorio } from './relatorios.js';
@@ -244,12 +244,12 @@ function htmlTurmas(r, metas) {
     </tr>`;
     if (aberta) {
       const disc = t.disc.map(([nome, ch, conf, agu]) => ({ nome, ch, conf, agu, pct: ch ? conf / ch * 100 : 0 }))
-        .map(x => ({ ...x, faixa: faixa(x.pct, t.meta) }))
+        .map(x => ({ ...x, faixa: faixa(x.pct, t.meta), faltam: faltamParaMeta(x.ch, x.conf, t.meta) }))
         .sort((a, b) => a.pct - b.pct);
       html += `<tr><td colspan="6" class="sub-tabela"><div class="tabela-envolve"><table class="tabela">
         <caption class="vh">Disciplinas da turma ${esc(t.nome)}</caption>
-        <thead><tr><th>Disciplina</th><th class="num col-sec">CH prevista</th><th class="num col-sec">Confirmadas</th><th class="num col-sec">Aguardando</th><th class="num">%</th><th>Situação</th></tr></thead>
-        <tbody>${disc.map(x => `<tr><td>${esc(titulo(x.nome))}</td><td class="num col-sec">${fmtNum(x.ch)}</td><td class="num col-sec">${fmtNum(x.conf, 1)}</td><td class="num col-sec">${x.agu ? fmtNum(x.agu, 1) : '–'}</td><td class="num"><b>${fmtPct(x.pct)}</b></td><td>${seloFaixa(x.faixa)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th>Disciplina</th><th class="num col-sec">CH prevista</th><th class="num col-sec">Confirmadas</th><th class="num col-sec">Aguardando</th><th class="num" title="Aulas que ainda precisam ser confirmadas para a disciplina atingir a meta da turma">Faltam p/ meta</th><th class="num">%</th><th>Situação</th></tr></thead>
+        <tbody>${disc.map(x => `<tr><td>${esc(titulo(x.nome))}</td><td class="num col-sec">${fmtNum(x.ch)}</td><td class="num col-sec">${fmtNum(x.conf, 1)}</td><td class="num col-sec">${x.agu ? fmtNum(x.agu, 1) : '–'}</td><td class="num">${x.faltam ? `<b>${fmtNum(x.faltam)}</b>` : '–'}</td><td class="num"><b>${fmtPct(x.pct)}</b></td><td>${seloFaixa(x.faixa)}</td></tr>`).join('')}</tbody>
       </table></div></td></tr>`;
     }
     return html;

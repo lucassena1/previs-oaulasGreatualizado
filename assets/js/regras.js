@@ -52,6 +52,15 @@ export function turmasDaModalidade(unidade, mod) {
   return mod === 'todos' ? unidade.turmas : unidade.turmas.filter(t => t.mod === mod);
 }
 
+/**
+ * Quantas aulas ainda precisam ser confirmadas para chegar à meta:
+ * o menor número x tal que (confirmadas + x) / prevista >= meta.
+ */
+export function faltamParaMeta(prevista, confirmadas, meta) {
+  if (!prevista) return 0;
+  return Math.max(0, Math.ceil(meta * prevista / 100 - confirmadas - 1e-9));
+}
+
 export function metricas(turmas) {
   const total = somar(turmas, t => t.total);
   const conf = somar(turmas, t => t.conf);

@@ -92,6 +92,28 @@ export function resumoGre(db, mod, metas) {
   };
 }
 
+/**
+ * Ranking das GREs em cada mês (um "cartão" por mês) e, por último, pela média
+ * dos meses completos. Usado na tela e nos relatórios.
+ */
+export function rankingMensalGres(db) {
+  if (!db.gres?.linhas?.length) return [];
+  const { meses, linhas, parcial } = db.gres;
+  const alvoDigitos = String(db.gre).replace(/\D/g, '');
+  const ehAlvo = gre => String(gre).replace(/\D/g, '') === alvoDigitos;
+  const ordenar = valores => valores
+    .sort((a, b) => (b.v ?? -1) - (a.v ?? -1))
+    .map((x, i) => ({ ...x, pos: i + 1, alvo: ehAlvo(x.gre) }));
+  const cartoes = meses.map((mes, i) => ({
+    mes, parcial: mes === parcial, media: false,
+    linhas: ordenar(linhas.map(l => ({ gre: l.gre, v: l.vals[i] })))
+  }));
+  const completos = meses.map((m, i) => i).filter(i => meses[i] !== parcial);
+  const mediaDe = vals => { const v = completos.map(i => vals[i]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  cartoes.push({ mes: null, parcial: false, media: true, linhas: ordenar(linhas.map(l => ({ gre: l.gre, v: mediaDe(l.vals) }))) });
+  return cartoes;
+}
+
 export const ORDENS = [
   { id: 'maior', rotulo: 'Maior percentual' },
   { id: 'menor', rotulo: 'Menor percentual' },
