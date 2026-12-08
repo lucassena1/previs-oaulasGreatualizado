@@ -1,0 +1,13 @@
+{
+  "name": "sistema-21gre-registro-aulas",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Painel da 21ª GRE: registro de aulas previstas e confirmadas, docentes e alunos em risco de evasão.",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "dev": "node scripts/build.js && node scripts/servidor.js",
+    "start": "node scripts/servidor.js"
+  },
+  "dependencies": {}
+}

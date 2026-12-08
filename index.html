@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registro de aulas — 21ª GRE</title>
+  <meta name="description" content="Painel da 21ª GRE: aulas previstas e confirmadas por escola, turma e disciplina, situação dos docentes e alunos em risco de evasão.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="assets/img/icone.png">
+  <link rel="preload" href="assets/fonts/SourceSans3-VF.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="assets/app.css">
+  <script>
+    try {
+      var t = localStorage.getItem('gre21.tema');
+      if (t === 'escuro' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.tema = 'escuro';
+    } catch (e) {}
+  </script>
+  <script type="module" src="assets/js/app.js"></script>
+</head>
+<body>
+  <a class="pular" href="#conteudo">Ir para o conteúdo</a>
+
+  <header class="topo">
+    <div class="topo-int">
+      <img class="topo-logo" src="assets/img/logo-21gre.png" alt="21ª GRE Teresina Sudeste" width="520" height="148">
+      <div class="topo-titulo">
+        <h1>Registro de aulas</h1>
+        <ul class="equipe" id="equipe" aria-label="Equipe da 21ª GRE"></ul>
+      </div>
+      <div class="topo-acoes">
+        <p class="atualizacao" id="atualizacao" aria-live="polite">Carregando dados…</p>
+        <button class="botao botao-icone" id="btnAtualizar" type="button" title="Buscar os dados mais recentes" aria-label="Atualizar dados">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
+        </button>
+        <button class="botao botao-icone" id="btnTema" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema escuro">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+        <button class="botao botao-pequeno metas-botao so-celular" type="button" data-abre-metas aria-expanded="false" aria-controls="popMetas">Metas <span class="valores resumo-metas">93% e 85%</span></button>
+        <a class="botao botao-pequeno botao-texto so-celular" href="https://relatorioregistrosprofessorespresen-omega.vercel.app/" target="_blank" rel="noopener noreferrer">Professores
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+          <span class="vh">(abre em nova aba)</span></a>
+      </div>
+    </div>
+    <div class="faixa-marca" aria-hidden="true"></div>
+  </header>
+
+  <nav class="barra" aria-label="Seções do painel">
+    <div class="barra-int">
+      <div class="abas" role="tablist">
+        <button class="aba" role="tab" id="aba-painel" aria-controls="vista-painel" data-aba="painel">Visão geral</button>
+        <button class="aba" role="tab" id="aba-escolas" aria-controls="vista-escolas" data-aba="escolas">Escolas</button>
+        <button class="aba" role="tab" id="aba-evolucao" aria-controls="vista-evolucao" data-aba="evolucao">Evolução mensal</button>
+        <button class="aba" role="tab" id="aba-evasao" aria-controls="vista-evasao" data-aba="evasao">Alunos em risco</button>
+        <button class="aba" role="tab" id="aba-relatorios" aria-controls="vista-relatorios" data-aba="relatorios">Relatórios</button>
+      </div>
+      <div class="barra-dir so-desktop">
+        <button class="botao botao-pequeno metas-botao" id="btnMetas" type="button" data-abre-metas aria-expanded="false" aria-controls="popMetas">
+          <span class="rotulo-longo">Metas</span> <span class="valores resumo-metas">93% e 85%</span>
+        </button>
+        <a class="botao botao-pequeno botao-texto" href="https://relatorioregistrosprofessorespresen-omega.vercel.app/" target="_blank" rel="noopener noreferrer" title="Abre o relatório de professores em outra aba">
+          <span class="rotulo-longo">Professores</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+          <span class="vh">(abre em nova aba)</span>
+        </a>
+      </div>
+    </div>
+    <div class="popover" id="popMetas" hidden>
+      <h2>Metas de registro</h2>
+      <p>A situação de cada escola, turma e disciplina é calculada a partir destas metas. Elas ficam salvas neste navegador.</p>
+      <div class="campos-metas">
+        <label class="campo">Ensino regular
+          <span class="entrada-pct"><input class="entrada" id="metaRegular" type="number" min="0" max="100" step="1" inputmode="numeric"> %</span>
+        </label>
+        <label class="campo">EJA e Alfabetiza
+          <span class="entrada-pct"><input class="entrada" id="metaEja" type="number" min="0" max="100" step="1" inputmode="numeric"> %</span>
+        </label>
+      </div>
+      <div class="legenda-faixas" id="legendaFaixas"></div>
+      <div style="margin-top:14px; display:flex; justify-content:space-between; gap:8px">
+        <button class="botao botao-pequeno botao-texto" id="btnMetasPadrao" type="button">Voltar ao padrão</button>
+        <button class="botao botao-pequeno botao-primario" id="btnMetasFechar" type="button">Concluir</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="conteudo" id="conteudo" tabindex="-1">
+    <div class="carregando" id="carregando">
+      <div class="giro" aria-hidden="true"></div>
+      <p>Carregando os dados das escolas…</p>
+    </div>
+    <section class="vista" id="vista-painel" role="tabpanel" aria-labelledby="aba-painel" hidden></section>
+    <section class="vista" id="vista-escolas" role="tabpanel" aria-labelledby="aba-escolas" hidden></section>
+    <section class="vista" id="vista-evolucao" role="tabpanel" aria-labelledby="aba-evolucao" hidden></section>
+    <section class="vista" id="vista-evasao" role="tabpanel" aria-labelledby="aba-evasao" hidden></section>
+    <section class="vista" id="vista-relatorios" role="tabpanel" aria-labelledby="aba-relatorios" hidden></section>
+  </main>
+
+  <div class="dica" id="dica" role="tooltip" hidden></div>
+  <div class="avisos-toast" id="toasts" aria-live="polite"></div>
+  <noscript><p style="padding:20px">Este painel precisa de JavaScript para funcionar.</p></noscript>
+</body>
+</html>
